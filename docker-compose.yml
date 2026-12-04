@@ -1,140 +1,103 @@
-# Multi-Tier Edge Caching - versi High Availability (tanpa SPOF di Nginx)
-# Jalur normal : Varnish -> Nginx (nginx1/nginx2) -> App (app1/app2) -> Redis
-# Jalur darurat: Varnish -> App (bypass Nginx) bila semua Nginx gagal health probe
-# Jalur cache  : Cache HIT / stale (grace) dilayani Varnish tanpa menyentuh backend
-
-x-app: &app-common
-  build: ./app
-  environment:
-    REDIS_HOST: redis
-    REDIS_PORT: "6379"
-  expose:
-    - "5000"
-  depends_on:
-    redis:
-      condition: service_healthy
-  networks:
-    - news-network
-  mem_limit: 256m
-  cpus: 0.50
-  restart: unless-stopped
-  healthcheck:
-    test:
-      - CMD
-      - python
-      - -c
-      - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"
-    interval: 10s
-    timeout: 3s
-    retries: 5
-
-x-nginx: &nginx-common
-  image: nginx:alpine
-  volumes:
-    - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-  depends_on:
-    app1:
-      condition: service_started
-    app2:
-      condition: service_started
-    app3:
-      condition: service_started
-    app4:
-      condition: service_started
-  networks:
-    - news-network
-  mem_limit: 128m
-  cpus: 0.50
-  restart: unless-stopped
-  healthcheck:
-    test:
-      - CMD
-      - wget
-      - -q
-      - -O
-      - /dev/null
-      - http://127.0.0.1:8080/health
-    interval: 10s
-    timeout: 3s
-    retries: 5
-
 services:
+  # 1. Edge Cache (Pintu masuk utama user di port 8080)
   varnish:
-    image: varnish:7.3
+    image: varnish:7.4
+    container_name: varnish_cache
     ports:
-      - "80:80"
+      - "8080:80"
     volumes:
       - ./varnish/default.vcl:/etc/varnish/default.vcl:ro
-    command:
-      - varnishd
-      - -F
-      - -f
-      - /etc/varnish/default.vcl
-      - -a
-      - :80
-      - -s
-      - malloc,128m
-    # Sengaja service_started (bukan service_healthy): Varnish tidak boleh
-    # ikut mati/menunggu hanya karena satu Nginx tidak sehat. Nama host hanya
-    # perlu ada di DNS Docker saat VCL dimuat; kesehatan dicek oleh probe VCL.
     depends_on:
-      nginx1:
-        condition: service_started
-      nginx2:
-        condition: service_started
-      app1:
-        condition: service_started
-      app2:
-        condition: service_started
+      - nginx
     networks:
-      - news-network
-    mem_limit: 256m
-    cpus: 0.50
-    restart: unless-stopped
+      - frontend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
 
-  nginx1:
-    <<: *nginx-common
+  # 2. Reverse Proxy & Rate Limiter (Pelindung Origin saat DR)
+  nginx:
+    image: nginx:alpine
+    container_name: nginx_origin_proxy
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    networks:
+      - frontend_net
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
 
-  nginx2:
-    <<: *nginx-common
+  # 3. Mock API Berita (Simulasi delay DB 50-100ms)
+  app:
+    build: ./app
+    container_name: news_mock_api
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
 
-  app1:
-    <<: *app-common
-
-  app2:
-    <<: *app-common
-
-  app3:
-    <<: *app-common
-
-  app4:
-    <<: *app-common
-
+  # 4. Application Data Cache
   redis:
     image: redis:7-alpine
-    command:
-      - redis-server
-      - --maxmemory
-      - 128mb
-      - --maxmemory-policy
-      - allkeys-lru
-    expose:
-      - "6379"
+    container_name: redis_cache
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
     networks:
-      - news-network
-    mem_limit: 192m
-    cpus: 0.50
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD
-        - redis-cli
-        - ping
-      interval: 10s
-      timeout: 3s
-      retries: 5
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+
+  # 5. Monitoring (Pertemuan 5 - Bagian Mira)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+    networks:
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
 
 networks:
-  news-network:
-    name: news-network
+  frontend_net:
+    driver: bridge
+  backend_net:
     driver: bridge
