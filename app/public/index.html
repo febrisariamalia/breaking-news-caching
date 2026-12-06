@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Berita Nasional — Multi-Tier Edge Caching</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: #f1f5f9; color: #1e293b; }
+    .topbar {
+      background: #ffffff; border-bottom: 1px solid #e2e8f0;
+      padding: 14px 28px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: #0f172a; }
+    .brand-badge {
+      background: #0284c7; color: #fff; font-size: 12px; padding: 6px 10px; border-radius: 999px;
+    }
+    .user-area { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+    .container { max-width: 980px; margin: 32px auto; padding: 0 20px; }
+    .card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+      padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .login-box { max-width: 440px; margin: 60px auto; }
+    h2 { margin: 0 0 6px; font-size: 20px; }
+    .sub { color: #64748b; font-size: 13px; margin: 0 0 20px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+    input, textarea, select {
+      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 14px; background: #f8fafc;
+    }
+    .btn {
+      border: none; border-radius: 8px; padding: 10px 16px; font-size: 14px;
+      font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .btn-primary { background: #0284c7; color: #fff; width: 100%; margin-top: 16px; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: #334155; font-size: 12px; padding: 7px 12px; }
+    .btn-outline:hover { background: #f8fafc; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab {
+      padding: 9px 16px; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .grid-2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+    .pill {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 700;
+    }
+    .pill-hit { background: #dcfce7; color: #166534; }
+    .pill-miss { background: #fef3c7; color: #92400e; }
+    .pill-info { background: #e0f2fe; color: #075985; }
+    .meta-box {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 12px; margin-top: 14px; font-size: 13px; line-height: 1.6;
+    }
+    .hidden { display: none; }
+    .status-msg { margin-top: 12px; font-size: 13px; padding: 10px 12px; border-radius: 8px; }
+    .ok { background: #dcfce7; color: #166534; }
+    .err { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">K5</span>
+      <span>Portal Berita Nasional — Breaking News</span>
+    </div>
+    <div id="userArea" class="user-area hidden">
+      <span id="userLabel"></span>
+      <button class="btn btn-outline" onclick="logout()">Keluar</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- HALAMAN LOGIN (GAMBAR 6.1) -->
+    <section id="loginView" class="card login-box">
+      <h2>Login Portal Berita</h2>
+      <p class="sub">Simulasi Akses Dual-Aktor (Pembaca & Wartawan) pada Arsitektur Multi-Tier Edge Caching</p>
+
+      <label>Username</label>
+      <input id="username" type="text" placeholder="pembaca1 atau wartawan1" />
+
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Masukkan password" />
+
+      <button class="btn btn-primary" onclick="doLogin()">Masuk ke Portal</button>
+      <div id="loginError" class="status-msg err hidden"></div>
+
+      <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0 14px;" />
+      <div style="font-size:12px;color:#64748b;font-weight:600;">AKUN UJI CEPAT (1 KLIK):</div>
+      <div class="quick-grid">
+        <button class="btn btn-outline" onclick="quickLogin('pembaca1','pembaca123')">
+          Pembaca (Read-Heavy)
+        </button>
+        <button class="btn btn-outline" onclick="quickLogin('wartawan1','wartawan123')">
+          Wartawan (Publish & Purge)
+        </button>
+      </div>
+    </section>
+
+    <!-- DASHBOARD PORTAL (GAMBAR 6.2) -->
+    <section id="dashView" class="hidden">
+      <div class="tabs">
+        <button id="tabReader" class="tab active" onclick="switchTab('reader')">Layanan Pembaca (Breaking News)</button>
+        <button id="tabWriter" class="tab" onclick="switchTab('writer')">Panel Redaksi Wartawan (Invalidation)</button>
+      </div>
+
+      <!-- TAB PEMBACA -->
+      <div id="panelReader" class="grid-2">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h2>Artikel Breaking News</h2>
+            <span id="cacheBadge" class="pill pill-info">Belum dimuat</span>
+          </div>
+          <p class="sub">Pilih artikel untuk menguji respons langsung melalui Varnish Edge Cache (:8080)</p>
+
+          <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="btn btn-outline" onclick="loadNews(1)">Berita #1</button>
+            <button class="btn btn-outline" onclick="loadNews(2)">Berita #2</button>
+            <button class="btn btn-outline" onclick="loadNews(3)">Berita #3</button>
+          </div>
+
+          <div id="newsContent" class="meta-box">
+            Klik salah satu tombol berita di atas untuk memuat artikel.
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Informasi Sesi & Telemetri Cache</h2>
+          <p class="sub">Verifikasi jalur Multi-Tier Caching secara real-time</p>
+          <div id="telemetryBox" class="meta-box">
+            <strong>Status Akun:</strong> <span id="sessInfo">-</span><br />
+            <strong>Endpoint:</strong> <span id="epInfo">-</span><br />
+            <strong>HTTP Status:</strong> <span id="httpInfo">-</span><br />
+            <strong>Header X-Cache (Varnish):</strong> <span id="xcacheInfo">-</span><br />
+            <strong>Waktu Respons:</strong> <span id="latInfo">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB WARTAWAN -->
+      <div id="panelWriter" class="grid-2 hidden">
+        <div class="card">
+          <h2>Invalidasi Cache Breaking News (Wartawan)</h2>
+          <p class="sub">Hapus salinan cache lama di Varnish (HTTP PURGE) saat berita diperbarui</p>
+
+          <label>Pilih ID Berita yang Diperbarui</label>
+          <select id="purgeId">
+            <option value="1">Artikel #1 (/api/news/1)</option>
+            <option value="2">Artikel #2 (/api/news/2)</option>
+            <option value="3">Artikel #3 (/api/news/3)</option>
+          </select>
+
+          <label>Catatan Pembaruan Redaksi</label>
+          <textarea id="editNote" rows="3" placeholder="Contoh: Update data terkini breaking news nasional..."></textarea>
+
+          <button class="btn btn-danger" style="width:100%;margin-top:14px;" onclick="purgeCache()">
+            Publish Pembaruan & Kirim HTTP PURGE ke Varnish
+          </button>
+          <div id="purgeResult" class="status-msg hidden"></div>
+        </div>
+
+        <div class="card">
+          <h2>Alur Kerja Invalidation</h2>
+          <p class="sub">Mekanisme konsistensi data pasca-publish</p>
+          <div class="meta-box">
+            1. Wartawan menekan tombol <strong>PURGE</strong> untuk artikel tertentu.<br />
+            2. Varnish menghapus objek lama di Edge Cache (<code>HTTP 200 Purged</code>).<br />
+            3. Saat Pembaca memuat ulang artikel tersebut, respons pertama bernilai <strong>MISS</strong> (mengambil data segar), lalu permintaan berikutnya kembali <strong>HIT</strong>.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentUser = null;
+
+    function quickLogin(u, p) {
+      document.getElementById('username').value = u;
+      document.getElementById('password').value = p;
+      doLogin();
+    }
+
+    async function doLogin() {
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      const errEl = document.getElementById('loginError');
+      errEl.classList.add('hidden');
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Login gagal');
+
+        currentUser = data.user;
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('dashView').classList.remove('hidden');
+        document.getElementById('userArea').classList.remove('hidden');
+        document.getElementById('userLabel').innerHTML =
+          `<strong>${currentUser.name}</strong> <span class="pill pill-info">${currentUser.role}</span>`;
+        document.getElementById('sessInfo').textContent = `${currentUser.name} (${currentUser.role})`;
+
+        switchTab(currentUser.role === 'Wartawan' ? 'writer' : 'reader');
+        loadNews(1);
+      } catch (e) {
+        errEl.textContent = e.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function logout() {
+      currentUser = null;
+      document.getElementById('dashView').classList.add('hidden');
+      document.getElementById('userArea').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    function switchTab(name) {
+      document.getElementById('panelReader').classList.toggle('hidden', name !== 'reader');
+      document.getElementById('panelWriter').classList.toggle('hidden', name !== 'writer');
+      document.getElementById('tabReader').classList.toggle('active', name === 'reader');
+      document.getElementById('tabWriter').classList.toggle('active', name === 'writer');
+    }
+
+    async function loadNews(id) {
+      const start = performance.now();
+      const res = await fetch(`/api/news/${id}`);
+      const ms = (performance.now() - start).toFixed(2);
+      const xCache = res.headers.get('X-Cache') || 'N/A';
+      const data = await res.json();
+
+      const badge = document.getElementById('cacheBadge');
+      badge.textContent = `X-Cache: ${xCache}`;
+      badge.className = 'pill ' + (xCache.includes('HIT') ? 'pill-hit' : 'pill-miss');
+
+      document.getElementById('epInfo').textContent = `GET /api/news/${id}`;
+      document.getElementById('httpInfo').textContent = `${res.status} ${res.statusText}`;
+      document.getElementById('xcacheInfo').textContent = xCache;
+      document.getElementById('latInfo').textContent = `${ms} ms`;
+
+      document.getElementById('newsContent').innerHTML = `
+        <h3 style="margin:0 0 8px;">${data.title || data.judul || 'Breaking News #' + id}</h3>
+        <p style="margin:0 0 10px;color:#334155;">${data.content || data.isi || JSON.stringify(data)}</p>
+        <div style="font-size:12px;color:#64748b;">
+          Sumber data: <strong>${data.source || data.cache || 'Origin / Cache'}</strong>
+        </div>
+      `;
+    }
+
+    async function purgeCache() {
+      const id = document.getElementById('purgeId').value;
+      const box = document.getElementById('purgeResult');
+      box.classList.remove('hidden', 'ok', 'err');
+
+      if (!currentUser || currentUser.role !== 'Wartawan') {
+        box.classList.add('err');
+        box.textContent = 'Akses ditolak: Hanya akun Wartawan yang dapat melakukan PURGE cache.';
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/news/${id}`, { method: 'PURGE' });
+        if (res.ok) {
+          box.classList.add('ok');
+          box.textContent = `Berhasil! HTTP ${res.status} — Cache /api/news/${id} di Varnish telah dibersihkan. Coba buka tab Pembaca dan muat Berita #${id} untuk melihat status MISS -> HIT.`;
+        } else {
+          box.classList.add('err');
+          box.textContent = `Gagal PURGE (HTTP ${res.status}). Pastikan ACL PURGE di varnish/default.vcl mengizinkan IP host.`;
+        }
+      } catch (e) {
+        box.classList.add('err');
+        box.textContent = 'Gagal mengirim PURGE: ' + e.message;
+      }
+    }
+  </script>
+</body>
+</html>

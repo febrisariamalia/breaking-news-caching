@@ -3,5 +3,6 @@ WORKDIR /usr/src/app
 COPY package.json ./
 RUN npm install --production
 COPY index.js ./
+COPY public ./public
 EXPOSE 5000
 CMD ["node", "index.js"]

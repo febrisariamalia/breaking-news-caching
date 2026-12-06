@@ -14,6 +14,7 @@ sub vcl_recv {
 sub vcl_backend_response {
     if (beresp.status == 200) {
         set beresp.ttl = 60s;
+        set beresp.grace = 1h;
     }
 }
 
