@@ -1,20 +1,29 @@
-# Multi-Tier Edge Caching System (Kelompok 5)
+# Multi-Tier Edge Caching System — Scalable & Full Mirror DR (Kelompok 5)
 
-Simulasi infrastruktur *Cloud Computing* untuk studi kasus **Portal Berita Nasional (Breaking News)** menggunakan arsitektur *Multi-Tier Caching* berbasis Docker.
+Simulasi infrastruktur *Cloud Computing* berbasis Docker untuk studi kasus **Portal Berita Nasional (Breaking News)** dengan arsitektur *Multi-Tier Edge Caching*, *Horizontal Scaling*, *Database Sharding (3 Shards)*, *S3-Compatible Object Storage*, dan *Active–Standby Full Mirroring Disaster Recovery*.
 
-## Arsitektur & Komponen Container (Resource Limit: 0.25 CPU, 256M RAM)
-1. **Varnish Cache (`varnish_cache`)** — Front-end Edge Cache (Port `8080`)
-2. **Nginx (`nginx_origin_proxy`)** — Reverse Proxy & Rate Limiter pelindung origin (HTTP 429)
-3. **Node.js Mock API (`news_mock_api`)** — Backend API berita dengan simulasi *delay* database 50–100ms
-4. **Redis (`redis_cache`)** — Application Data Cache (LRU)
-5. **PostgreSQL (`postgres_db`)** — Database Origin (terisolasi di `db_net`)
-6. **Prometheus (`prometheus`)** — Pengumpul metrik monitoring (Port `9090`)
-7. **Grafana (`grafana`)** — Dashboard visualisasi metrik (Port `3000`)
+## Arsitektur & Komponen Container (Total: 24 Container)
+Seluruh container inti dibatasi `0.25 CPU` dan `256M RAM` (khusus Grafana: `1.00 CPU` dan `512M RAM`):
 
-## Isolasi Jaringan Docker
-- `frontend_net`: Varnish $\leftrightarrow$ Nginx
-- `backend_net`: Nginx $\leftrightarrow$ Mock API $\leftrightarrow$ Redis $\leftrightarrow$ Prometheus/Grafana
-- `db_net`: Mock API $\leftrightarrow$ PostgreSQL (terisolasi dari publik)
+1. **Global Failover Router (1 Container):** `global_failover_lb` (Nginx Alpine, Port publik `8080:80`).
+2. **Server Utama / Active (10 Container):**
+   - `p_nginx_edge` — Edge Load Balancer & Rate Limiter (HTTP 429)
+   - `p_varnish_1`, `p_varnish_2` — Multi-Instance Edge HTTP Cache Tier 1 (TTL 60s, Grace 1h, PURGE)
+   - `p_api_1`, `p_api_2` — Stateless Node.js Express Cluster + Shard Router (`id % 3`)
+   - `p_redis` — Application Data Cache Tier 2 (LRU) & Shared Session Store
+   - `p_pg_shard_1`, `p_pg_shard_2`, `p_pg_shard_3` — PostgreSQL 15 Horizontal Shards
+   - `p_minio` — Object Storage S3-Compatible (SeaweedFS S3, Port internal `9000`)
+3. **Server Backup / Standby Full Mirror (10 Container):**
+   - Identik dengan Server Utama (`b_nginx_edge`, `b_varnish_1/2`, `b_api_1/2`, `b_redis`, `b_pg_shard_1/2/3` via *Streaming Replication*, `b_minio`).
+4. **Observability Stack (3 Container):** `cadvisor`, `prometheus` (`:9090`), dan `grafana` (`:3000`).
+
+## Isolasi 9 Jaringan Docker
+- `global_edge_net`: Global Failover LB ↔ Nginx Edge Utama & Backup
+- `primary_frontend_net` / `backup_frontend_net`: Nginx Edge ↔ Varnish Node 1 & 2
+- `primary_backend_net` / `backup_backend_net`: Varnish ↔ API Node 1 & 2 ↔ Redis
+- `primary_data_net` / `backup_data_net`: API Node ↔ 3 Shards PostgreSQL & Object Storage
+- `replication_net`: Jalur replikasi Master Shards ↔ Backup Shards & Object Storage
+- `monitoring_net`: cAdvisor ↔ Prometheus ↔ Grafana
 
 ## Cara Menjalankan
 ```bash

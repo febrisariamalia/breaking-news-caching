@@ -1,113 +1,443 @@
-services:
-  varnish:
-    image: varnish:7.4
-    container_name: varnish_cache
+﻿services:
+  global_failover_lb:
+    image: nginx:alpine
+    container_name: global_failover_lb
     ports:
       - "8080:80"
     volumes:
-      - ./varnish/default.vcl:/etc/varnish/default.vcl:ro
+      - ./global-lb/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - nginx
+      - p_nginx_edge
+      - b_nginx_edge
     networks:
-      - frontend_net
+      - global_edge_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
 
-  nginx:
+  p_nginx_edge:
     image: nginx:alpine
-    container_name: nginx_origin_proxy
+    container_name: p_nginx_edge
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/primary.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - app
+      - p_varnish_1
+      - p_varnish_2
     networks:
-      - frontend_net
-      - backend_net
+      - global_edge_net
+      - primary_frontend_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
 
-  app:
-    build: ./app
-    container_name: news_mock_api
+  p_varnish_1:
+    image: varnish:7.4
+    container_name: p_varnish_1
     environment:
-      - REDIS_URL=redis://redis:6379
-      - DATABASE_URL=postgres://newsuser:newspass@postgres:5432/newsdb
+      - VARNISH_SIZE=100M
+    volumes:
+      - ./varnish/primary.vcl:/etc/varnish/default.vcl:ro
     depends_on:
-      - redis
-      - postgres
+      - p_api_1
+      - p_api_2
     networks:
-      - backend_net
-      - db_net
+      - primary_frontend_net
+      - primary_backend_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
 
-  redis:
+  p_varnish_2:
+    image: varnish:7.4
+    container_name: p_varnish_2
+    environment:
+      - VARNISH_SIZE=100M
+    volumes:
+      - ./varnish/primary.vcl:/etc/varnish/default.vcl:ro
+    depends_on:
+      - p_api_1
+      - p_api_2
+    networks:
+      - primary_frontend_net
+      - primary_backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  p_api_1:
+    build: ./app
+    container_name: p_api_1
+    environment:
+      - SERVER_ROLE=PRIMARY
+      - APP_NODE=p_api_1
+      - REDIS_URL=redis://p_redis:6379
+      - PG_SHARD_1=p_pg_shard_1
+      - PG_SHARD_2=p_pg_shard_2
+      - PG_SHARD_3=p_pg_shard_3
+      - MINIO_HOST=p_minio
+      - VARNISH_NODES=http://p_varnish_1:80,http://p_varnish_2:80
+    depends_on:
+      - p_redis
+      - p_pg_shard_1
+      - p_pg_shard_2
+      - p_pg_shard_3
+      - p_minio
+    networks:
+      - primary_backend_net
+      - primary_data_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  p_api_2:
+    build: ./app
+    container_name: p_api_2
+    environment:
+      - SERVER_ROLE=PRIMARY
+      - APP_NODE=p_api_2
+      - REDIS_URL=redis://p_redis:6379
+      - PG_SHARD_1=p_pg_shard_1
+      - PG_SHARD_2=p_pg_shard_2
+      - PG_SHARD_3=p_pg_shard_3
+      - MINIO_HOST=p_minio
+      - VARNISH_NODES=http://p_varnish_1:80,http://p_varnish_2:80
+    depends_on:
+      - p_redis
+      - p_pg_shard_1
+      - p_pg_shard_2
+      - p_pg_shard_3
+      - p_minio
+    networks:
+      - primary_backend_net
+      - primary_data_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  p_redis:
     image: redis:7-alpine
-    container_name: redis_cache
+    container_name: p_redis
     command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
     networks:
-      - backend_net
+      - primary_backend_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
 
-  postgres:
+  p_pg_shard_1:
     image: postgres:15-alpine
-    container_name: postgres_db
+    container_name: p_pg_shard_1
     environment:
-      - POSTGRES_USER=newsuser
-      - POSTGRES_PASSWORD=newspass
-      - POSTGRES_DB=newsdb
-    networks:
-      - db_net
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 256M
-
-  prometheus:
-    image: prom/prometheus:latest
-    container_name: prometheus
-    ports:
-      - "9090:9090"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: newsdb
+    command: >
+      postgres -c wal_level=replica -c max_wal_senders=3
+      -c max_replication_slots=3 -c hot_standby=on
+      -c hba_file=/etc/postgresql/pg_hba.conf
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/master-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks:
-      - backend_net
+      - primary_data_net
+      - replication_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
 
-  grafana:
-    image: grafana/grafana:latest
-    container_name: grafana
-    ports:
-      - "3000:3000"
+  p_pg_shard_2:
+    image: postgres:15-alpine
+    container_name: p_pg_shard_2
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-    depends_on:
-      - prometheus
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: newsdb
+    command: >
+      postgres -c wal_level=replica -c max_wal_senders=3
+      -c max_replication_slots=3 -c hot_standby=on
+      -c hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/master-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks:
-      - backend_net
+      - primary_data_net
+      - replication_net
     deploy:
       resources:
         limits:
-          cpus: '1.0'
-          memory: 512M
+          cpus: '0.25'
+          memory: '256M'
+
+  p_pg_shard_3:
+    image: postgres:15-alpine
+    container_name: p_pg_shard_3
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: newsdb
+    command: >
+      postgres -c wal_level=replica -c max_wal_senders=3
+      -c max_replication_slots=3 -c hot_standby=on
+      -c hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/master-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - primary_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  p_minio:
+    image: chrislusf/seaweedfs:latest
+    container_name: p_minio
+    command: server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - ./minio/s3.json:/etc/seaweedfs/s3.json:ro
+    networks:
+      - primary_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_nginx_edge:
+    image: nginx:alpine
+    container_name: b_nginx_edge
+    volumes:
+      - ./nginx/backup.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - b_varnish_1
+      - b_varnish_2
+    networks:
+      - global_edge_net
+      - backup_frontend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_varnish_1:
+    image: varnish:7.4
+    container_name: b_varnish_1
+    environment:
+      - VARNISH_SIZE=100M
+    volumes:
+      - ./varnish/backup.vcl:/etc/varnish/default.vcl:ro
+    depends_on:
+      - b_api_1
+      - b_api_2
+    networks:
+      - backup_frontend_net
+      - backup_backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_varnish_2:
+    image: varnish:7.4
+    container_name: b_varnish_2
+    environment:
+      - VARNISH_SIZE=100M
+    volumes:
+      - ./varnish/backup.vcl:/etc/varnish/default.vcl:ro
+    depends_on:
+      - b_api_1
+      - b_api_2
+    networks:
+      - backup_frontend_net
+      - backup_backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_api_1:
+    build: ./app
+    container_name: b_api_1
+    environment:
+      - SERVER_ROLE=BACKUP
+      - APP_NODE=b_api_1
+      - REDIS_URL=redis://b_redis:6379
+      - PG_SHARD_1=b_pg_shard_1
+      - PG_SHARD_2=b_pg_shard_2
+      - PG_SHARD_3=b_pg_shard_3
+      - MINIO_HOST=b_minio
+      - VARNISH_NODES=http://b_varnish_1:80,http://b_varnish_2:80
+    depends_on:
+      - b_redis
+      - b_pg_shard_1
+      - b_pg_shard_2
+      - b_pg_shard_3
+      - b_minio
+    networks:
+      - backup_backend_net
+      - backup_data_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_api_2:
+    build: ./app
+    container_name: b_api_2
+    environment:
+      - SERVER_ROLE=BACKUP
+      - APP_NODE=b_api_2
+      - REDIS_URL=redis://b_redis:6379
+      - PG_SHARD_1=b_pg_shard_1
+      - PG_SHARD_2=b_pg_shard_2
+      - PG_SHARD_3=b_pg_shard_3
+      - MINIO_HOST=b_minio
+      - VARNISH_NODES=http://b_varnish_1:80,http://b_varnish_2:80
+    depends_on:
+      - b_redis
+      - b_pg_shard_1
+      - b_pg_shard_2
+      - b_pg_shard_3
+      - b_minio
+    networks:
+      - backup_backend_net
+      - backup_data_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_redis:
+    image: redis:7-alpine
+    container_name: b_redis
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    networks:
+      - backup_backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_pg_shard_1:
+    image: postgres:15-alpine
+    container_name: b_pg_shard_1
+    depends_on:
+      - p_pg_shard_1
+    entrypoint: >
+      sh -c "
+      if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+        until PGPASSWORD=replpass pg_basebackup -h p_pg_shard_1 -p 5432 -U replicator -D /var/lib/postgresql/data -Fp -Xs -R; do
+          echo 'Menunggu p_pg_shard_1 siap untuk replikasi...';
+          rm -rf /var/lib/postgresql/data/*;
+          sleep 2;
+        done;
+        chown -R postgres:postgres /var/lib/postgresql/data;
+        chmod 700 /var/lib/postgresql/data;
+      fi;
+      exec docker-entrypoint.sh postgres -c hot_standby=on
+      "
+    networks:
+      - backup_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_pg_shard_2:
+    image: postgres:15-alpine
+    container_name: b_pg_shard_2
+    depends_on:
+      - p_pg_shard_2
+    entrypoint: >
+      sh -c "
+      if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+        until PGPASSWORD=replpass pg_basebackup -h p_pg_shard_2 -p 5432 -U replicator -D /var/lib/postgresql/data -Fp -Xs -R; do
+          echo 'Menunggu p_pg_shard_2 siap untuk replikasi...';
+          rm -rf /var/lib/postgresql/data/*;
+          sleep 2;
+        done;
+        chown -R postgres:postgres /var/lib/postgresql/data;
+        chmod 700 /var/lib/postgresql/data;
+      fi;
+      exec docker-entrypoint.sh postgres -c hot_standby=on
+      "
+    networks:
+      - backup_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_pg_shard_3:
+    image: postgres:15-alpine
+    container_name: b_pg_shard_3
+    depends_on:
+      - p_pg_shard_3
+    entrypoint: >
+      sh -c "
+      if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+        until PGPASSWORD=replpass pg_basebackup -h p_pg_shard_3 -p 5432 -U replicator -D /var/lib/postgresql/data -Fp -Xs -R; do
+          echo 'Menunggu p_pg_shard_3 siap untuk replikasi...';
+          rm -rf /var/lib/postgresql/data/*;
+          sleep 2;
+        done;
+        chown -R postgres:postgres /var/lib/postgresql/data;
+        chmod 700 /var/lib/postgresql/data;
+      fi;
+      exec docker-entrypoint.sh postgres -c hot_standby=on
+      "
+    networks:
+      - backup_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  b_minio:
+    image: chrislusf/seaweedfs:latest
+    container_name: b_minio
+    command: server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - ./minio/s3.json:/etc/seaweedfs/s3.json:ro
+    networks:
+      - backup_data_net
+      - replication_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.49.1
@@ -116,21 +446,64 @@ services:
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
     networks:
-      - backend_net
+      - monitoring_net
     deploy:
       resources:
         limits:
           cpus: '0.25'
-          memory: 256M
+          memory: '256M'
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - cadvisor
+    networks:
+      - monitoring_net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '256M'
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring_net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.00'
+          memory: '512M'
 
 networks:
-  frontend_net:
+  global_edge_net:
     driver: bridge
-  backend_net:
+  primary_frontend_net:
     driver: bridge
-  db_net:
+  primary_backend_net:
+    driver: bridge
+  primary_data_net:
+    driver: bridge
+  backup_frontend_net:
+    driver: bridge
+  backup_backend_net:
+    driver: bridge
+  backup_data_net:
+    driver: bridge
+  replication_net:
+    driver: bridge
+  monitoring_net:
     driver: bridge
