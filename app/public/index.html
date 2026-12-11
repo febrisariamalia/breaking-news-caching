@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Berita Nasional — Demo UAS Cloud Computing (Kelompok 5)</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f3f6fa; color: #1e293b; }
+    header { background: #fff; border-bottom: 1px solid #e2e8f0; padding: 14px 28px; display: flex; justify-content: space-between; align-items: center; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .logo { background: #0284c7; color: #fff; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e0f2fe; color: #0369a1; }
+    .badge-hit { background: #dcfce7; color: #166534; }
+    .badge-miss { background: #fef3c7; color: #92400e; }
+    .badge-off { background: #fee2e2; color: #991b1b; }
+    .wrap { max-width: 1120px; margin: 22px auto; padding: 0 20px; }
+    .login-card { max-width: 440px; margin: 60px auto; background: #fff; padding: 28px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.04); }
+    .session-banner { background: #ecfdf5; border: 1px solid #10b981; border-radius: 10px; padding: 14px 18px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; margin-top: 14px; }
+    .shard-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
+    .card { background: #fff; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+    button { cursor: pointer; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 600; font-size: 13px; }
+    .btn-primary { background: #0284c7; color: #fff; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-full { width: 100%; margin-top: 14px; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: #334155; }
+    .btn-outline.active { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .tabs { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    .article-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-top: 10px; }
+    .kv { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dashed #e2e8f0; font-size: 13px; }
+    .mono { font-family: Consolas, monospace; background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><div class="logo">K5</div>Portal Berita Nasional — Breaking News (Demo UAS CC)</div>
+    <div id="userBar" class="hidden" style="display:flex;align-items:center;gap:10px">
+      <span id="userName" style="font-size:13px;font-weight:600"></span>
+      <span id="userRole" class="badge"></span>
+      <button class="btn-outline" onclick="logout()">Keluar</button>
+    </div>
+  </header>
+
+  <div id="loginView" class="login-card">
+    <h2 style="margin:0 0 6px">Login Portal Berita</h2>
+    <p style="margin:0 0 16px;font-size:13px;color:#64748b">
+      Stateless Login berbasis <b>Redis Session Store</b>. Sesi tetap aman meskipun server worker tempat login dimatikan.
+    </p>
+    <label>Username</label>
+    <input id="u" placeholder="pembaca1 atau wartawan1" />
+    <label>Password</label>
+    <input id="p" type="password" placeholder="Masukkan password" />
+    <button class="btn-primary btn-full" onclick="doLogin()">Masuk ke Portal</button>
+    <p style="font-size:11px;color:#64748b;margin:18px 0 8px;font-weight:700">AKUN UJI CEPAT (1 KLIK):</p>
+    <div class="row">
+      <button class="btn-outline" style="flex:1" onclick="quickLogin('pembaca1')">Pembaca (Read-Heavy)</button>
+      <button class="btn-outline" style="flex:1" onclick="quickLogin('wartawan1')">Wartawan (Publish &amp; Purge)</button>
+    </div>
+  </div>
+
+  <div id="appView" class="wrap hidden">
+    <!-- BUKTI SOAL 1: STATELESS LOGIN -->
+    <div class="session-banner">
+      <div>
+        <div style="font-weight:700;color:#065f46;font-size:14px">STATUS: STATELESS LOGIN AKTIF (Session Store: Redis)</div>
+        <div style="font-size:13px;color:#047857;margin-top:4px">
+          Login Awal di Worker ID: <span id="sLoginNode" class="mono">-</span>
+          &nbsp;&rarr;&nbsp;
+          Dilayani Saat Ini oleh Worker ID: <span id="sCurrNode" class="mono" style="background:#bbf7d0;color:#065f46;font-weight:700">-</span>
+        </div>
+      </div>
+      <button class="btn-primary" onclick="checkSession()">Cek Sesi / Ganti Worker</button>
+    </div>
+
+    <div class="tabs">
+      <button id="tabReader" class="btn-outline active" onclick="showTab('reader')">Soal 1 &amp; 2: Pembaca &amp; Uji CDN</button>
+      <button id="tabShards" class="btn-outline" onclick="showTab('shards')">Soal 4: Monitor Auto-Sharding DB</button>
+      <button id="tabEditor" class="btn-outline" onclick="showTab('editor')">Redaksi: Publish &amp; PURGE</button>
+    </div>
+
+    <!-- TAB PEMBACA & CDN -->
+    <div id="readerPanel" class="grid">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="margin:0">Artikel &amp; Banner CDN</h3>
+          <span id="cacheBadge" class="badge">X-Cache: -</span>
+        </div>
+        <img src="/api/media/banner-breaking.svg" alt="Banner CDN" style="width:100%;border-radius:8px;margin-top:10px;border:1px solid #e2e8f0" />
+        <div class="row">
+          <button class="btn-outline" onclick="loadNews(1)">Berita #1</button>
+          <button class="btn-outline" onclick="loadNews(2)">Berita #2</button>
+          <button class="btn-outline" onclick="loadNews(3)">Berita #3</button>
+          <button class="btn-primary" onclick="testCdnMedia()">Uji CDN Media (S3)</button>
+        </div>
+        <div class="article-box">
+          <h4 id="artTitle" style="margin:0 0 8px">Pilih artikel atau klik Uji CDN Media...</h4>
+          <p id="artContent" style="margin:0 0 8px;font-size:14px;color:#334155"></p>
+          <div id="artMeta" style="font-size:12px;color:#64748b"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 6px">Telemetri CDN &amp; Cluster</h3>
+        <div class="kv"><span>Status Akun</span><b id="tAcc">-</b></div>
+        <div class="kv"><span>Endpoint</span><b id="tEp">-</b></div>
+        <div class="kv"><span>HTTP Status</span><b id="tSt">-</b></div>
+        <div class="kv"><span>CDN Edge Node</span><b id="tCdn">-</b></div>
+        <div class="kv"><span>Header X-Cache (CDN)</span><b id="tCache">-</b></div>
+        <div class="kv"><span>Cache Age / Hits</span><b id="tAge">-</b></div>
+        <div class="kv"><span>Node Aplikasi (Worker)</span><b id="tApi">-</b></div>
+        <div class="kv"><span>Partisi DB / Storage</span><b id="tShard">-</b></div>
+        <div class="kv"><span>Waktu Respons</span><b id="tTime">-</b></div>
+      </div>
+    </div>
+
+    <!-- TAB DYNAMIC AUTO-SHARDING (SOAL 4) -->
+    <div id="shardsPanel" class="hidden" style="margin-top:14px">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h3 style="margin:0">Monitor Dynamic Auto-Sharding PostgreSQL</h3>
+            <p style="margin:4px 0 0;font-size:13px;color:#64748b">
+              Shard Aktif: <b id="shActive">-</b> | Total Artikel: <b id="shTotal">-</b> | Rata-rata/Shard: <b id="shAvg">-</b>
+              &nbsp;(Auto-Tambah jika &gt; 3/shard | Auto-Kurangi jika &lt; 2/shard)
+            </p>
+          </div>
+          <div class="row" style="margin:0">
+            <button class="btn-success" onclick="bulkInsert()">+ Tambah 9 Berita (Picu Auto-Shard 4)</button>
+            <button class="btn-danger" onclick="bulkDelete()">- Hapus 6 Berita (Picu Auto-Kurangi Shard 4)</button>
+            <button class="btn-outline" onclick="refreshShards()">Refresh</button>
+          </div>
+        </div>
+        <div id="shardCards" class="shard-grid"></div>
+      </div>
+    </div>
+
+    <!-- TAB REDAKSI -->
+    <div id="editorPanel" class="grid hidden">
+      <div class="card">
+        <h3 style="margin:0 0 6px">Publish &amp; Broadcast HTTP PURGE</h3>
+        <label>Pilih ID Berita</label>
+        <select id="editId">
+          <option value="1">Artikel #1 (/api/news/1)</option>
+          <option value="2">Artikel #2 (/api/news/2)</option>
+          <option value="3">Artikel #3 (/api/news/3)</option>
+        </select>
+        <label>Catatan Pembaruan Redaksi</label>
+        <textarea id="editNote" rows="3" placeholder="Update terkini breaking news nasional..."></textarea>
+        <button class="btn-danger btn-full" onclick="publishNews()">Publish &amp; Broadcast HTTP PURGE</button>
+        <pre id="pubResult" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:12px;margin-top:12px;overflow:auto">Belum ada eksekusi publish.</pre>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px">Catatan Demo Redaksi</h3>
+        <p style="font-size:13px;color:#475569;line-height:1.6">
+          Pembaruan berita menulis ke Master Shard sesuai jumlah shard aktif saat ini, lalu mengirim <b>Broadcast HTTP PURGE</b> ke kedua node CDN Varnish.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let shardTimer = null;
+
+    async function checkSession() {
+      try {
+        const r = await fetch('/api/me');
+        if (!r.ok) return false;
+        const d = await r.json();
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('appView').classList.remove('hidden');
+        document.getElementById('userBar').classList.remove('hidden');
+        document.getElementById('userName').textContent = d.display_name;
+        document.getElementById('userRole').textContent = d.role;
+        document.getElementById('tAcc').textContent = `${d.display_name} (${d.role})`;
+        document.getElementById('sLoginNode').textContent = d.login_node;
+        document.getElementById('sCurrNode').textContent = d.current_node;
+        return true;
+      } catch (_) { return false; }
+    }
+
+    function quickLogin(user) {
+      document.getElementById('u').value = user;
+      document.getElementById('p').value = 'demo123';
+      doLogin();
+    }
+
+    async function doLogin() {
+      const username = document.getElementById('u').value || 'pembaca1';
+      await fetch('/api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username })
+      });
+      await checkSession();
+      showTab('reader');
+      loadNews(1);
+    }
+
+    async function logout() {
+      await fetch('/api/logout', { method: 'POST' });
+      location.reload();
+    }
+
+    function showTab(t) {
+      document.getElementById('readerPanel').classList.toggle('hidden', t !== 'reader');
+      document.getElementById('shardsPanel').classList.toggle('hidden', t !== 'shards');
+      document.getElementById('editorPanel').classList.toggle('hidden', t !== 'editor');
+      document.getElementById('tabReader').classList.toggle('active', t === 'reader');
+      document.getElementById('tabShards').classList.toggle('active', t === 'shards');
+      document.getElementById('tabEditor').classList.toggle('active', t === 'editor');
+      if (shardTimer) clearInterval(shardTimer);
+      if (t === 'shards') {
+        refreshShards();
+        shardTimer = setInterval(refreshShards, 2000);
+      }
+    }
+
+    function updateTelemetry(ep, r, ms) {
+      const xc = r.headers.get('X-Cache') || '-';
+      const badge = document.getElementById('cacheBadge');
+      badge.textContent = 'X-Cache: ' + xc;
+      badge.className = 'badge ' + (xc === 'HIT' ? 'badge-hit' : 'badge-miss');
+      document.getElementById('tEp').textContent = ep;
+      document.getElementById('tSt').textContent = r.status + ' OK';
+      document.getElementById('tCdn').textContent = r.headers.get('X-CDN-Edge') || '-';
+      document.getElementById('tCache').textContent = xc;
+      document.getElementById('tAge').textContent = `Age: ${r.headers.get('Age') || 0}s | Hits: ${r.headers.get('X-Cache-Hits') || 0}`;
+      document.getElementById('tApi').textContent = r.headers.get('X-App-Node') || '-';
+      document.getElementById('tShard').textContent = r.headers.get('X-DB-Shard') || r.headers.get('X-Storage-Node') || '-';
+      document.getElementById('tTime').textContent = ms + ' ms';
+    }
+
+    async function loadNews(id) {
+      const t0 = performance.now();
+      const r = await fetch('/api/news/' + id);
+      const d = await r.json();
+      const ms = (performance.now() - t0).toFixed(2);
+      updateTelemetry('GET /api/news/' + id, r, ms);
+      document.getElementById('artTitle').textContent = d.title;
+      document.getElementById('artContent').textContent = d.content;
+      document.getElementById('artMeta').textContent = 'Tier 2: ' + (r.headers.get('X-App-Cache') || '-') + ' | Origin Worker: ' + (r.headers.get('X-App-Node') || '-');
+    }
+
+    async function testCdnMedia() {
+      const t0 = performance.now();
+      const r = await fetch('/api/media/banner-breaking.svg');
+      await r.text();
+      const ms = (performance.now() - t0).toFixed(2);
+      updateTelemetry('GET /api/media/banner-breaking.svg', r, ms);
+      document.getElementById('artTitle').textContent = 'Uji CDN Aset Media S3 (banner-breaking.svg)';
+      document.getElementById('artContent').textContent = r.headers.get('X-Cache') === 'HIT'
+        ? 'Berhasil dilayani langsung dari Edge CDN Varnish tanpa menyentuh Origin Storage!'
+        : 'Cache MISS awal — berkas diambil dari SeaweedFS S3 (p_minio) lalu di-cache ke Edge CDN Varnish.';
+      document.getElementById('artMeta').textContent = 'Storage Origin: ' + (r.headers.get('X-Storage-Node') || '-') + ' | Waktu: ' + ms + ' ms';
+    }
+
+    async function refreshShards() {
+      try {
+        const r = await fetch('/api/shards/status');
+        const d = await r.json();
+        document.getElementById('shActive').textContent = d.active_shards + ' Shards';
+        document.getElementById('shTotal').textContent = d.total_rows + ' baris';
+        document.getElementById('shAvg').textContent = d.avg_per_shard + ' baris/shard';
+        document.getElementById('shardCards').innerHTML = d.shards.map(s => `
+          <div style="background:#f8fafc;border:2px solid ${s.container_status === 'UP' && s.active_in_ring ? '#16a34a' : '#e2e8f0'};border-radius:10px;padding:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b>Shard ${s.shard}</b>
+              <span class="badge ${s.container_status === 'UP' ? 'badge-hit' : 'badge-off'}">${s.container_status}</span>
+            </div>
+            <div style="font-size:12px;color:#64748b;margin:4px 0">${s.host}</div>
+            <div style="font-size:24px;font-weight:700;margin:8px 0">${s.rows} <span style="font-size:12px;font-weight:400">artikel</span></div>
+            <div style="font-size:11px;color:#475569">ID: ${s.ids.length ? s.ids.join(', ') : '(kosong)'}</div>
+          </div>
+        `).join('');
+      } catch (_) {}
+    }
+
+    async function bulkInsert() {
+      await fetch('/api/shards/bulk-insert', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ count: 9 }) });
+      refreshShards();
+    }
+
+    async function bulkDelete() {
+      await fetch('/api/shards/bulk-delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ count: 6 }) });
+      refreshShards();
+    }
+
+    async function publishNews() {
+      const id = document.getElementById('editId').value;
+      const note = document.getElementById('editNote').value || 'Update terkini breaking news nasional dari Redaksi.';
+      const r = await fetch('/api/news/' + id + '/publish', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Breaking News #' + id + ' (Updated Redaksi)', content: note })
+      });
+      document.getElementById('pubResult').textContent = JSON.stringify(await r.json(), null, 2);
+      checkSession();
+    }
+
+    window.onload = async () => {
+      const ok = await checkSession();
+      if (ok) loadNews(1);
+    };
+  </script>
+</body>
+</html>

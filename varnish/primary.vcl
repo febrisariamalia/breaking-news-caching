@@ -1,39 +1,18 @@
 vcl 4.1;
-import directors;
 
-backend api1 {
-    .host = "p_api_1";
+backend default {
+    .host = "p_api_lb";
     .port = "5000";
-    .probe = {
-        .url = "/health";
-        .timeout = 2s;
-        .interval = 5s;
-        .window = 3;
-        .threshold = 2;
-    }
+    .connect_timeout = 2s;
+    .first_byte_timeout = 20s;
 }
 
-backend api2 {
-    .host = "p_api_2";
-    .port = "5000";
-    .probe = {
-        .url = "/health";
-        .timeout = 2s;
-        .interval = 5s;
-        .window = 3;
-        .threshold = 2;
-    }
-}
-
-sub vcl_init {
-    new api_cluster = directors.round_robin();
-    api_cluster.add_backend(api1);
-    api_cluster.add_backend(api2);
+sub vcl_hash {
+    hash_data(req.url);
+    return (lookup);
 }
 
 sub vcl_recv {
-    set req.backend_hint = api_cluster.backend();
-
     if (req.method == "PURGE") {
         return (purge);
     }
@@ -42,22 +21,31 @@ sub vcl_recv {
         return (pass);
     }
 
-    if (req.url ~ "^/api/login" || req.url ~ "^/health") {
+    # Pakai == "/api/me" agar tidak bentrok dengan "/api/media/..."
+    if (req.url == "/" || req.url == "/api/me" || req.url ~ "^/api/login" || req.url ~ "^/api/logout" || req.url ~ "^/api/shards" || req.url ~ "^/health" || req.url ~ "stress=1") {
         return (pass);
     }
 
-    return (hash);
+    if (req.url ~ "^/api/news/" || req.url ~ "^/api/media/") {
+        unset req.http.Cookie;
+        return (hash);
+    }
+
+    return (pass);
 }
 
 sub vcl_backend_response {
-    if (beresp.status == 200 && bereq.url ~ "^/api/news/") {
+    if (beresp.status == 200 && (bereq.url ~ "^/api/news/" || bereq.url ~ "^/api/media/")) {
+        unset beresp.http.Set-Cookie;
         set beresp.ttl = 60s;
         set beresp.grace = 1h;
+        return (deliver);
     }
 }
 
 sub vcl_deliver {
     set resp.http.X-Varnish-Node = server.hostname;
+    set resp.http.X-CDN-Edge = "Varnish-CDN (" + server.hostname + ")";
     if (obj.hits > 0) {
         set resp.http.X-Cache = "HIT";
         set resp.http.X-Cache-Hits = obj.hits;

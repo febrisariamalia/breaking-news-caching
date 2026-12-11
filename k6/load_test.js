@@ -1,33 +1,42 @@
-import http from 'k6/http';
-import { sleep } from 'k6';
+﻿import http from 'k6/http';
+import { check, sleep } from 'k6';
 import { Rate } from 'k6/metrics';
 
-// Env: SCENARIO=hit|miss|mixed  VUS=<n>  DURATION=60s  BASE_URL=http://localhost  THINK=0
-const BASE = __ENV.BASE_URL || 'http://localhost';
-const SCENARIO = __ENV.SCENARIO || 'hit';
-const THINK = parseFloat(__ENV.THINK || '0');
-const PATH = '/news/berita-nasional-001';
-
-const cacheHit = new Rate('cache_hit');
-// Hanya status 200 dianggap sukses; 429/502/503 dihitung gagal.
-http.setResponseCallback(http.expectedStatuses(200));
+export const cacheHitRatio = new Rate('cache_hit_ratio');
+const THINK_TIME = Number(__ENV.THINK_TIME || 2);
+const TARGET_URL = 'http://global_failover_lb/api/news/1';
 
 export const options = {
-  vus: parseInt(__ENV.VUS || '10'),
-  duration: __ENV.DURATION || '60s',
-  summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
+  stages: [
+    { duration: '30s', target: 10 },
+    { duration: '30s', target: 100 },
+    { duration: '45s', target: 500 },
+    { duration: '45s', target: 1000 },
+    { duration: '20s', target: 1000 },
+    { duration: '10s', target: 0 },
+  ],
+  thresholds: {
+    cache_hit_ratio: ['rate>0.90'],
+    http_req_duration: ['p(95)<200'],
+    http_req_failed: ['rate<0.01'],
+  },
 };
 
-function pickUrl() {
-  if (SCENARIO === 'miss') return `${BASE}${PATH}?r=${Math.random()}`;
-  if (SCENARIO === 'mixed') {
-    return Math.random() < 0.1 ? `${BASE}${PATH}?r=${Math.random()}` : `${BASE}${PATH}`;
+// Warm-up 4x agar kedua node Varnish (p_varnish_1 & p_varnish_2) sudah terisi cache
+export function setup() {
+  for (let i = 0; i < 4; i++) {
+    http.get(TARGET_URL);
   }
-  return `${BASE}${PATH}`;
 }
 
 export default function () {
-  const res = http.get(pickUrl());
-  cacheHit.add(res.headers['X-Cache'] === 'HIT');
-  if (THINK > 0) sleep(THINK);
+  const res = http.get(TARGET_URL);
+  const xCache = res.headers['X-Cache'] || res.headers['x-cache'] || '';
+
+  check(res, {
+    'status 200 OK': (r) => r.status === 200,
+  });
+
+  cacheHitRatio.add(xCache.toUpperCase() === 'HIT');
+  sleep(THINK_TIME);
 }
